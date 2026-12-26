@@ -1,0 +1,36 @@
+# Sensitive Google OAuth credentials, tokens & local exports (NEVER commit!)
+credentials.json
+client_secret*.json
+oauth_client.json
+oauth_token.json
+.clasprc.json
+apps-script-projects.json
+session_cache.json
+gemini_ai.json
+setup_guide_override.json
+.env
+.env.*
+
+# Python build & cache artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# PyInstaller build outputs
+build/
+dist/
+*.spec
+*.exe
+*.app/
+*.dmg
+*.AppImage
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# End of .gitignore

@@ -1,0 +1,54 @@
+PolyForm Noncommercial License 1.0.0
+SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+Official Full License Text:
+https://polyformproject.org/licenses/noncommercial/1.0.0/
+
+Required Notice: Copyright (c) 2026 Shahil Shajahan (https://github.com/shahilshajahan)
+
+================================================================================
+LICENSE NOTICE & SUMMARY OF TERMS
+================================================================================
+
+This software is licensed under the PolyForm Noncommercial License 1.0.0.
+By using, copying, modifying, or distributing this software, you agree to the
+full terms of the PolyForm Noncommercial License 1.0.0 available at:
+https://polyformproject.org/licenses/noncommercial/1.0.0/
+
+1. Permitted Uses (Noncommercial Only):
+   - You may use, copy, modify, and distribute this software (including modified
+     versions) for any noncommercial purpose, including personal study, hobby
+     projects, testing, experimentation, research, and use by noncommercial
+     organizations (charities, educational institutions, public research,
+     public safety/health, environmental, or government institutions).
+
+2. Required Notice (Attribution):
+   - You must include this license notice (or the official license URL above)
+     and preserve the Required Notice line below in every copy or derivative
+     work you distribute:
+     Required Notice: Copyright (c) 2026 Shahil Shajahan (https://github.com/shahilshajahan)
+   - You may not falsely claim authorship of the original software or imply
+     endorsement by the original author without written permission.
+
+3. Commercial Use Prohibited Without Permission:
+   - You may NOT use this software for commercial purposes — including business
+     operations, paid client services, commercial SaaS/hosted offerings, paid
+     products, or resale — without prior written permission from the author.
+
+4. No Sublicensing / Patent & Other Rights:
+   - You may not sublicense or transfer your licenses to anyone else.
+   - Patent license and fair-use terms apply strictly as defined in the full
+     PolyForm Noncommercial License 1.0.0 text.
+
+Commercial Licensing Inquiries:
+For commercial use permissions or a separate commercial license, contact:
+Shahil Shajahan — https://github.com/shahilshajahan
+
+================================================================================
+DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+================================================================================
+
+AS FAR AS THE LAW ALLOWS, THE SOFTWARE COMES AS IS, WITHOUT ANY WARRANTY OR
+CONDITION, AND THE LICENSOR WILL NOT BE LIABLE TO YOU FOR ANY DAMAGES ARISING
+OUT OF THESE TERMS OR THE USE OR NATURE OF THE SOFTWARE, UNDER ANY KIND OF
+LEGAL CLAIM.
