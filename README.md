@@ -16,7 +16,8 @@ A sleek, **100% read-only** cross-platform desktop application to browse, organi
 - **100% Read-Only & Privacy-First:** Only reads and downloads your Apps Script code — never edits, pushes, overwrites, or deletes any project in your Google account.
 - **Direct Native Google API (No Node.js / `clasp` Needed):** Sign in directly with your own free Google Cloud Desktop OAuth `credentials.json` using secure PKCE authentication (with an optional `clasp` CLI fallback mode in Settings).
 - **Automatic Session Cleanup:** Signing out or switching modes automatically removes your saved `credentials.json`, OAuth token, and local script cache from your PC.
-- **Project Browser & Live Search:** Browse standalone scripts, search instantly, sort by updated date or name, and optionally reveal/copy Project Script IDs.
+- **Project Browser, Multi-Select & Live Search:** Browse standalone scripts, search instantly, sort by updated date or name, optionally reveal/copy Project Script IDs, and select multiple projects via checkboxes or `Ctrl+Click`.
+- **Multi-Project Batch Export:** Export multiple Apps Script projects in one go — configure files, format conversions, and JS splits independently per project (or apply one format to all), then save as individual project folders or one combined ZIP archive.
 - **Bound Scripts Importer (Google Sheets, Docs, Forms & Slides):** Built-in 3-step read-only helper to import container-bound Apps Script projects that Google's standard Drive API hides.
 - **Direct Script ID / URL Support:** Paste any Apps Script ID or `script.google.com` URL to fetch its title and export immediately.
 - **Smart Function-Aware Code Splitting:** Split large `.js`/`.gs` files into 2, 3, 5, 10, or custom parts along clean top-level function/class boundaries — never cutting mid-function.

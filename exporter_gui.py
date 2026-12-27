@@ -91,7 +91,7 @@ except ImportError:
 
 
 APP_NAME = "Apps Script Exporter GUI"
-APP_VERSION = "v1.0.0"
+APP_VERSION = "v1.1"
 APP_SHORT_DESCRIPTION = (
     "Export Apps Script. No CLI Required. "
     "Read-only desktop tool to browse, split, and export your Google Apps Script projects locally."
@@ -3406,15 +3406,28 @@ def build_step_flow_card(
 
 
 class ProjectListDelegate(QStyledItemDelegate):
-    """Clean project row: sheet/project name on left + subtle highlight tag badge on right corner."""
-    def __init__(self, theme: dict, is_dark: bool = True, parent=None):
+    """Clean project row: theme-aware rounded checkbox + project name + subtle highlight tag badge on right corner."""
+    CHECKBOX_HIT_RIGHT = 40
+
+    def __init__(self, theme: dict, is_dark: bool = True, checked_ids: set[str] | None = None, parent=None):
         super().__init__(parent)
         self.t = theme
         self.is_dark = is_dark
+        self.checked_ids: set[str] = checked_ids if checked_ids is not None else set()
 
     def apply_theme(self, theme: dict, is_dark: bool):
         self.t = theme
         self.is_dark = is_dark
+
+    @staticmethod
+    def checkbox_rect(item_rect: QRectF) -> QRectF:
+        cb_size = 19.0
+        return QRectF(
+            item_rect.left() + 12.0,
+            item_rect.center().y() - cb_size / 2.0,
+            cb_size,
+            cb_size,
+        )
 
     def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
         return QSize(option.rect.width(), 44)
@@ -3431,15 +3444,64 @@ class ProjectListDelegate(QStyledItemDelegate):
         rect = QRectF(option.rect).adjusted(2.0, 2.0, -2.0, -2.0)
         is_sel = bool(option.state & QStyle.StateFlag.State_Selected)
         is_hov = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        pid = str(proj.get("id") or "")
+        is_checked = bool(pid and pid in self.checked_ids)
 
         if is_sel:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(t["row_sel"]))
             painter.drawRoundedRect(rect, 9.0, 9.0)
+        elif is_checked:
+            chk_bg = QColor("#172c4d" if self.is_dark else "#e0edff")
+            chk_bd = QColor("#2c5491" if self.is_dark else "#93c5fd")
+            painter.setPen(QPen(chk_bd, 1.0))
+            painter.setBrush(chk_bg)
+            painter.drawRoundedRect(rect, 9.0, 9.0)
         elif is_hov:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(t["input_hover"]))
             painter.drawRoundedRect(rect, 9.0, 9.0)
+
+        # Rounded curved theme-based checkbox on the left
+        cb_r = self.checkbox_rect(rect)
+        if is_checked:
+            if is_sel:
+                cb_fill = QColor("#ffffff")
+                cb_bd = QColor("#ffffff")
+                tick_col = QColor(t["accent"])
+            else:
+                cb_fill = QColor(t["accent"])
+                cb_bd = QColor("#60a5fa" if self.is_dark else t["accent_hover"])
+                tick_col = QColor("#ffffff")
+            painter.setPen(QPen(cb_bd, 1.3))
+            painter.setBrush(cb_fill)
+            painter.drawRoundedRect(cb_r, 6.0, 6.0)
+
+            tick_pen = QPen(
+                tick_col,
+                2.1,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+            painter.setPen(tick_pen)
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            x0, y0, cw, ch = cb_r.left(), cb_r.top(), cb_r.width(), cb_r.height()
+            painter.drawLine(QPointF(x0 + cw * 0.25, y0 + ch * 0.52), QPointF(x0 + cw * 0.43, y0 + ch * 0.70))
+            painter.drawLine(QPointF(x0 + cw * 0.43, y0 + ch * 0.70), QPointF(x0 + cw * 0.76, y0 + ch * 0.32))
+        else:
+            if is_sel:
+                cb_fill = QColor(255, 255, 255, 26)
+                cb_bd = QColor(255, 255, 255, 200)
+            elif is_hov:
+                cb_fill = QColor("#0f172a" if self.is_dark else "#ffffff")
+                cb_bd = QColor("#60a5fa" if self.is_dark else t["accent"])
+            else:
+                cb_fill = QColor("#0f172a" if self.is_dark else "#ffffff")
+                cb_bd = QColor("#4b628f" if self.is_dark else "#94a3b8")
+            painter.setPen(QPen(cb_bd, 1.5))
+            painter.setBrush(cb_fill)
+            painter.drawRoundedRect(cb_r, 6.0, 6.0)
 
         tag = str(proj.get("source") or "Standalone")
         badge_font = QFont("Segoe UI", 8)
@@ -3488,19 +3550,85 @@ class ProjectListDelegate(QStyledItemDelegate):
             painter.drawText(date_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, mod_raw)
             right_edge = date_rect.left() - 12.0
 
-        # Clean project name on the left (zero clutter, zero raw Script ID)
+        # Clean project name to the right of the checkbox
+        text_left = cb_r.right() + 12.0
         name_text = str(proj.get("name") or "Untitled Project")
         name_font = QFont("Segoe UI", 9)
         name_font.setPointSizeF(9.6)
-        name_font.setWeight(QFont.Weight.DemiBold if is_sel else QFont.Weight.Medium)
+        name_font.setWeight(QFont.Weight.DemiBold if (is_sel or is_checked) else QFont.Weight.Medium)
         nfm = QFontMetrics(name_font)
-        avail_w = max(80.0, right_edge - (rect.left() + 14.0))
+        avail_w = max(80.0, right_edge - text_left)
         elided = nfm.elidedText(name_text, Qt.TextElideMode.ElideRight, int(avail_w))
-        name_rect = QRectF(rect.left() + 14.0, rect.top(), avail_w, rect.height())
+        name_rect = QRectF(text_left, rect.top(), avail_w, rect.height())
         painter.setFont(name_font)
         painter.setPen(QColor("#ffffff") if is_sel else QColor(t["text"]))
         painter.drawText(name_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, elided)
         painter.restore()
+
+
+class ProjectListWidget(QListWidget):
+    """QListWidget with smooth checkbox click, Ctrl+Click multi-toggle, Shift+Click range check, and Space toggle."""
+    toggle_requested = Signal(str)
+    range_check_requested = Signal(int, int)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._last_anchor_row = -1
+
+    def _is_checkbox_hit(self, pos: QPoint, item: QListWidgetItem) -> bool:
+        vrect = self.visualItemRect(item)
+        return (pos.x() - vrect.left()) <= ProjectListDelegate.CHECKBOX_HIT_RIGHT
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            item = self.itemAt(pos)
+            if item is not None:
+                row = self.row(item)
+                proj = item.data(Qt.ItemDataRole.UserRole)
+                pid = str(proj.get("id") or "") if isinstance(proj, dict) else ""
+                mods = event.modifiers()
+                if self._is_checkbox_hit(pos, item) or bool(mods & Qt.KeyboardModifier.ControlModifier):
+                    self.setCurrentItem(item)
+                    self._last_anchor_row = row
+                    if pid:
+                        self.toggle_requested.emit(pid)
+                    event.accept()
+                    return
+                if bool(mods & Qt.KeyboardModifier.ShiftModifier) and self._last_anchor_row >= 0:
+                    self.setCurrentItem(item)
+                    self.range_check_requested.emit(self._last_anchor_row, row)
+                    event.accept()
+                    return
+                self._last_anchor_row = row
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            pos = event.position().toPoint()
+            item = self.itemAt(pos)
+            if item is not None:
+                mods = event.modifiers()
+                if self._is_checkbox_hit(pos, item) or bool(mods & Qt.KeyboardModifier.ControlModifier):
+                    proj = item.data(Qt.ItemDataRole.UserRole)
+                    pid = str(proj.get("id") or "") if isinstance(proj, dict) else ""
+                    if pid:
+                        self.toggle_requested.emit(pid)
+                    event.accept()
+                    return
+        super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Space:
+            item = self.currentItem()
+            if item is not None:
+                proj = item.data(Qt.ItemDataRole.UserRole)
+                pid = str(proj.get("id") or "") if isinstance(proj, dict) else ""
+                if pid:
+                    self.toggle_requested.emit(pid)
+                    event.accept()
+                    return
+        super().keyPressEvent(event)
 
 
 def build_qss(t: dict) -> str:
@@ -4570,6 +4698,272 @@ class ExportWorker(QThread):
             else:
                 self.log_msg.emit(f"[ERROR] {e}")
                 self.done.emit(False, f"Export failed: {e}", [])
+
+
+def write_project_files_to_dir(
+    target_root: Path,
+    files: list[tuple[str, str]],
+    rules: dict | None,
+    ext_mode: str,
+    cancel_event: threading.Event | None = None,
+) -> list[Path] | None:
+    """Writes a project's files into target_root honoring per-file include, format, and function-aware split rules."""
+    written_paths: list[Path] = []
+    for filename, content in files:
+        if cancel_event is not None and cancel_event.is_set():
+            return None
+
+        rule = rules.get(filename) if isinstance(rules, dict) else None
+        if rule is not None and not rule.get("include", True):
+            continue
+        file_split_parts = int(rule.get("parts", 1)) if rule is not None else 1
+
+        base_path = Path(filename)
+        ext = base_path.suffix.lower()
+        stem = base_path.stem
+        parent_rel = base_path.parent
+
+        custom_ext = str(rule.get("ext") or "").strip().lower() if rule is not None else ""
+        if custom_ext:
+            final_ext = custom_ext if custom_ext.startswith(".") else f".{custom_ext}"
+        else:
+            final_ext = resolve_preset_ext(ext or ".js", ext_mode)
+
+        target_parent = target_root / parent_rel if str(parent_rel) != "." else target_root
+        target_parent.mkdir(parents=True, exist_ok=True)
+
+        if file_split_parts > 1 and ext in (".js", ".gs"):
+            chunks = split_code_by_functions(content, file_split_parts)
+            parts_dir = target_parent / f"{stem}_parts"
+            parts_dir.mkdir(parents=True, exist_ok=True)
+            total = len(chunks)
+            for i, chunk in enumerate(chunks, start=1):
+                if cancel_event is not None and cancel_event.is_set():
+                    return None
+                part_file = parts_dir / f"{stem}_part_{i:02d}_of_{total:02d}{final_ext}"
+                part_file.write_text(chunk, encoding="utf-8")
+                written_paths.append(part_file)
+        else:
+            out_file = target_parent / f"{stem}{final_ext}"
+            out_file.write_text(content, encoding="utf-8")
+            written_paths.append(out_file)
+    return written_paths
+
+
+class BatchLoadFilesWorker(QThread):
+    """Fetches files (read-only) for multiple selected Apps Script projects with progress & Stop support."""
+    log_msg = Signal(str)
+    progress = Signal(int, str)
+    done = Signal(list, bool)
+
+    def __init__(self, projects: list[dict]):
+        super().__init__()
+        self.projects = [dict(p) for p in (projects or [])]
+        self._cancel_event = threading.Event()
+
+    def request_cancel(self):
+        self._cancel_event.set()
+
+    def run(self):
+        results: list[dict] = []
+        total = max(1, len(self.projects))
+        for idx, proj in enumerate(self.projects, start=1):
+            if self._cancel_event.is_set():
+                self.log_msg.emit("[STOP] Multi-project loading stopped by user.")
+                self.done.emit(results, True)
+                return
+
+            sid = str(proj.get("id") or "").strip()
+            pname = str(proj.get("name") or "").strip()
+            disp = pname or sid[:14]
+            pct = 10 + int(((idx - 1) / total) * 85)
+            self.progress.emit(pct, f"Loading project {idx}/{total}: {disp}...")
+
+            try:
+                files = fetch_project_files_readonly(sid, self.log_msg.emit)
+                if self._cancel_event.is_set():
+                    self.log_msg.emit("[STOP] Multi-project loading stopped by user.")
+                    self.done.emit(results, True)
+                    return
+                if is_placeholder_project_name(pname):
+                    fetched_title = fetch_project_title_readonly(sid)
+                    if fetched_title:
+                        pname = fetched_title
+                if not files:
+                    results.append({
+                        "id": sid,
+                        "name": pname or f"Apps Script {sid[:8]}",
+                        "files": [],
+                        "error": "No files found in this project.",
+                    })
+                else:
+                    results.append({
+                        "id": sid,
+                        "name": pname or f"Apps Script {sid[:8]}",
+                        "files": files,
+                        "error": "",
+                    })
+            except Exception as e:
+                if self._cancel_event.is_set():
+                    self.done.emit(results, True)
+                    return
+                self.log_msg.emit(f"[ERROR] Could not load '{disp}': {e}")
+                results.append({
+                    "id": sid,
+                    "name": pname or f"Apps Script {sid[:8]}",
+                    "files": [],
+                    "error": str(e),
+                })
+
+        self.progress.emit(100, f"Loaded {len(results)} projects.")
+        self.done.emit(results, False)
+
+
+class BatchExportWorker(QThread):
+    """Exports multiple Apps Script projects as individual named folders or one combined ZIP containing named project folders."""
+    log_msg = Signal(str)
+    progress = Signal(int, str)
+    done = Signal(bool, str)
+
+    def __init__(self, out_dir: Path, mode: str, project_jobs: list[dict]):
+        super().__init__()
+        self.out_dir = out_dir
+        self.mode = "zip" if mode == "zip" else "folder"
+        self.project_jobs = project_jobs
+        self._cancel_event = threading.Event()
+
+    def request_cancel(self):
+        self._cancel_event.set()
+
+    def run(self):
+        try:
+            if self._cancel_event.is_set():
+                self.done.emit(False, "Batch export stopped.")
+                return
+            if not self.project_jobs:
+                raise RuntimeError("No projects selected for batch export.")
+
+            self.out_dir.mkdir(parents=True, exist_ok=True)
+            total_projects = len(self.project_jobs)
+            total_written_files = 0
+            exported_names: list[str] = []
+
+            if self.mode == "zip":
+                with tempfile.TemporaryDirectory(prefix="gas_batch_zip_") as stage_str:
+                    stage_root = Path(stage_str)
+                    all_staged_files: list[Path] = []
+
+                    for idx, job in enumerate(self.project_jobs, start=1):
+                        if self._cancel_event.is_set():
+                            self.log_msg.emit("[STOP] Batch export stopped by user.")
+                            self.done.emit(False, "Batch export stopped.")
+                            return
+                        sid = str(job.get("id") or "")
+                        pname = str(job.get("name") or "").strip() or f"Apps Script {sid[:8]}"
+                        files = job.get("files") or []
+                        rules = job.get("rules") or {}
+                        ext_mode = str(job.get("ext_mode") or EXPORT_FORMAT_PRESETS[0])
+
+                        pct = 10 + int(((idx - 1) / total_projects) * 70)
+                        self.progress.emit(pct, f"Preparing {idx}/{total_projects}: {pname}...")
+
+                        unique_folder_name, proj_stage_dir, _ = resolve_unique_export_targets(
+                            stage_root,
+                            pname,
+                            "folder",
+                            fallback=f"Apps Script {sid[:8]}",
+                        )
+                        proj_stage_dir.mkdir(parents=True, exist_ok=True)
+                        written = write_project_files_to_dir(
+                            proj_stage_dir, files, rules, ext_mode, cancel_event=self._cancel_event
+                        )
+                        if written is None:
+                            self.log_msg.emit("[STOP] Batch export stopped by user.")
+                            self.done.emit(False, "Batch export stopped.")
+                            return
+                        if written:
+                            all_staged_files.extend(written)
+                            total_written_files += len(written)
+                            exported_names.append(unique_folder_name)
+                            self.log_msg.emit(f"[OK] Staged '{unique_folder_name}' ({len(written)} files).")
+
+                    if not all_staged_files:
+                        raise RuntimeError("No files were selected for export across the chosen projects.")
+
+                    zip_base = f"Apps Script Batch Export ({len(exported_names)} projects)"
+                    _, _, zip_target = resolve_unique_export_targets(self.out_dir, zip_base, "zip")
+                    self.progress.emit(88, f"Creating {zip_target.name}...")
+
+                    with zipfile.ZipFile(zip_target, "w", zipfile.ZIP_DEFLATED) as zf:
+                        for fp in all_staged_files:
+                            if self._cancel_event.is_set():
+                                break
+                            zf.write(fp, arcname=str(fp.relative_to(stage_root)))
+
+                    if self._cancel_event.is_set():
+                        zip_target.unlink(missing_ok=True)
+                        self.log_msg.emit("[STOP] Batch export stopped by user.")
+                        self.done.emit(False, "Batch export stopped.")
+                        return
+
+                self.log_msg.emit(f"[OK] Batch ZIP saved: {zip_target}")
+                self.done.emit(
+                    True,
+                    f"Saved ZIP: {zip_target.name} ({len(exported_names)} projects, {total_written_files} files)",
+                )
+                return
+
+            # Folder mode: create one named folder per project directly inside out_dir
+            for idx, job in enumerate(self.project_jobs, start=1):
+                if self._cancel_event.is_set():
+                    self.log_msg.emit("[STOP] Batch export stopped by user.")
+                    self.done.emit(False, "Batch export stopped.")
+                    return
+
+                sid = str(job.get("id") or "")
+                pname = str(job.get("name") or "").strip() or f"Apps Script {sid[:8]}"
+                files = job.get("files") or []
+                rules = job.get("rules") or {}
+                ext_mode = str(job.get("ext_mode") or EXPORT_FORMAT_PRESETS[0])
+
+                pct = 10 + int(((idx - 1) / total_projects) * 85)
+                self.progress.emit(pct, f"Exporting {idx}/{total_projects}: {pname}...")
+
+                unique_folder_name, folder_target, _ = resolve_unique_export_targets(
+                    self.out_dir,
+                    pname,
+                    "folder",
+                    fallback=f"Apps Script {sid[:8]}",
+                )
+                folder_target.mkdir(parents=True, exist_ok=True)
+                written = write_project_files_to_dir(
+                    folder_target, files, rules, ext_mode, cancel_event=self._cancel_event
+                )
+                if written is None:
+                    shutil.rmtree(folder_target, ignore_errors=True)
+                    self.log_msg.emit("[STOP] Batch export stopped by user (partial folder cleaned up).")
+                    self.done.emit(False, "Batch export stopped.")
+                    return
+                if not written:
+                    shutil.rmtree(folder_target, ignore_errors=True)
+                    continue
+                total_written_files += len(written)
+                exported_names.append(unique_folder_name)
+                self.log_msg.emit(f"[OK] Folder saved: {folder_target} ({len(written)} files).")
+
+            if not exported_names:
+                raise RuntimeError("No files were selected for export across the chosen projects.")
+
+            self.done.emit(
+                True,
+                f"Saved {len(exported_names)} project folders ({total_written_files} files total)",
+            )
+        except Exception as e:
+            if self._cancel_event.is_set():
+                self.done.emit(False, "Batch export stopped.")
+            else:
+                self.log_msg.emit(f"[ERROR] {e}")
+                self.done.emit(False, f"Batch export failed: {e}")
 
 
 class AiModelsFetchWorker(QThread):
@@ -6922,6 +7316,8 @@ class ProjectsDialog(BaseModalDialog):
         )
         self.projects: list[dict] = []
         self.filtered: list[dict] = []
+        self.checked_ids: set[str] = set()
+        self.checked_order: list[str] = []
         self._req_seq = 0
         self._id_panel_visible = False
         t = self.t
@@ -6973,6 +7369,15 @@ class ProjectsDialog(BaseModalDialog):
         self.dd_sort.changed.connect(self._on_sort_changed)
         filter_row.addWidget(self.dd_sort)
 
+        self.btn_select_all = QPushButton("Select All")
+        self.btn_select_all.setObjectName("SmallSecBtn")
+        self.btn_select_all.setFixedHeight(34)
+        self.btn_select_all.setIcon(make_icon("check", t["text"], 14))
+        self.btn_select_all.setToolTip("Select or unselect all visible projects for batch export")
+        self.btn_select_all.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_select_all.clicked.connect(self._toggle_select_all_visible)
+        filter_row.addWidget(self.btn_select_all)
+
         self.btn_toggle_id = QPushButton("Show Project ID")
         self.btn_toggle_id.setObjectName("SmallSecBtn")
         self.btn_toggle_id.setFixedHeight(34)
@@ -7022,13 +7427,20 @@ class ProjectsDialog(BaseModalDialog):
         card_l = QVBoxLayout(self.list_card)
         card_l.setContentsMargins(6, 6, 6, 6)
 
-        self.list_widget = QListWidget()
+        self.list_widget = ProjectListWidget()
         self.list_widget.setMouseTracking(True)
         self.list_widget.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
-        self.delegate = ProjectListDelegate(t, is_dark=(self.app.theme_name == "dark"), parent=self.list_widget)
+        self.delegate = ProjectListDelegate(
+            t,
+            is_dark=(self.app.theme_name == "dark"),
+            checked_ids=self.checked_ids,
+            parent=self.list_widget,
+        )
         self.list_widget.setItemDelegate(self.delegate)
+        self.list_widget.toggle_requested.connect(self._toggle_project_checked)
+        self.list_widget.range_check_requested.connect(self._range_check_projects)
         self.list_widget.currentItemChanged.connect(lambda *_: (self._sync_id_panel(), self._sync_action_buttons()))
-        self.list_widget.itemDoubleClicked.connect(lambda _: self._use_and_export())
+        self.list_widget.itemDoubleClicked.connect(lambda _: self._double_click_export_single())
         card_l.addWidget(self.list_widget)
         self.body_layout.addWidget(self.list_card, 1)
 
@@ -7058,7 +7470,7 @@ class ProjectsDialog(BaseModalDialog):
         self.body_layout.addWidget(self.id_panel)
 
         self.diag_lbl = QLabel(
-            "Select a project and click 'Export Selected' (or double-click) to choose files, format, and split options."
+            "Tick checkboxes or Ctrl+Click multiple projects for batch export, or double-click a project for quick single export."
         )
         self.diag_lbl.setStyleSheet(f"color: {t['muted']}; font-size: 8.3pt;")
         self.diag_lbl.setWordWrap(True)
@@ -7066,12 +7478,12 @@ class ProjectsDialog(BaseModalDialog):
 
         foot = QHBoxLayout()
         foot.setSpacing(8)
-        b_exp = QPushButton("Export Selected")
-        b_exp.setObjectName("PrimaryBtn")
-        b_exp.setIcon(make_icon("download", "#ffffff", 15))
-        b_exp.setCursor(Qt.CursorShape.PointingHandCursor)
-        b_exp.clicked.connect(self._use_and_export)
-        foot.addWidget(b_exp)
+        self.btn_export_selected = QPushButton("Export Selected")
+        self.btn_export_selected.setObjectName("PrimaryBtn")
+        self.btn_export_selected.setIcon(make_icon("download", "#ffffff", 15))
+        self.btn_export_selected.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export_selected.clicked.connect(self._use_and_export)
+        foot.addWidget(self.btn_export_selected)
 
         self.btn_clear = QPushButton("Clear")
         self.btn_clear.setObjectName("SecondaryBtn")
@@ -7218,7 +7630,7 @@ class ProjectsDialog(BaseModalDialog):
                 self.diag_lbl.setText(diag)
         else:
             self.diag_lbl.setStyleSheet(f"color: {self.t['muted']}; font-size: 8.3pt;")
-            self.diag_lbl.setText("Tip: Select a project and click 'Export Selected' (or double-click) to choose files and export.")
+            self.diag_lbl.setText("Tip: Tick checkboxes or Ctrl+Click multiple projects to batch export, or double-click any project.")
 
         self._render_list()
 
@@ -7310,6 +7722,21 @@ class ProjectsDialog(BaseModalDialog):
         selected_clearable = isinstance(proj, dict) and proj.get("source") in ("Saved", "Imported")
         clearable_total = sum(1 for p in self.projects if p.get("source") in ("Saved", "Imported"))
         is_searching = bool(self.search_edit.text().strip())
+
+        valid_ids = {p.get("id") for p in self.projects if p.get("id")}
+        self.checked_ids.intersection_update(valid_ids)
+        self.checked_order = [pid for pid in self.checked_order if pid in self.checked_ids]
+
+        chk_cnt = len(self.checked_ids)
+        if chk_cnt > 0:
+            self.btn_export_selected.setText(f"Export Selected ({chk_cnt})")
+        else:
+            self.btn_export_selected.setText("Export Selected")
+
+        vis_ids = [p.get("id") for p in self.filtered if p.get("id")]
+        all_vis_checked = bool(vis_ids) and all(pid in self.checked_ids for pid in vis_ids)
+        self.btn_select_all.setEnabled(bool(vis_ids))
+        self.btn_select_all.setText("Unselect All" if all_vis_checked else "Select All")
 
         self.btn_clear.setVisible(selected_clearable)
         self.btn_clear_all.setVisible((not is_searching) and (clearable_total > 0))
@@ -7478,7 +7905,81 @@ class ProjectsDialog(BaseModalDialog):
         )
         self._render_list()
 
+    def _toggle_project_checked(self, pid: str):
+        if not pid:
+            return
+        if pid in self.checked_ids:
+            self.checked_ids.discard(pid)
+            self.checked_order = [x for x in self.checked_order if x != pid]
+        else:
+            self.checked_ids.add(pid)
+            if pid not in self.checked_order:
+                self.checked_order.append(pid)
+        self.list_widget.viewport().update()
+        self._sync_action_buttons()
+
+    def _range_check_projects(self, start_row: int, end_row: int):
+        lo, hi = min(start_row, end_row), max(start_row, end_row)
+        for r in range(max(0, lo), min(len(self.filtered) - 1, hi) + 1):
+            pid = str(self.filtered[r].get("id") or "")
+            if pid and pid not in self.checked_ids:
+                self.checked_ids.add(pid)
+                self.checked_order.append(pid)
+        self.list_widget.viewport().update()
+        self._sync_action_buttons()
+
+    def _toggle_select_all_visible(self):
+        vis_ids = [str(p.get("id") or "") for p in self.filtered if p.get("id")]
+        if not vis_ids:
+            return
+        all_checked = all(pid in self.checked_ids for pid in vis_ids)
+        if all_checked:
+            for pid in vis_ids:
+                self.checked_ids.discard(pid)
+            self.checked_order = [pid for pid in self.checked_order if pid in self.checked_ids]
+        else:
+            for pid in vis_ids:
+                if pid not in self.checked_ids:
+                    self.checked_ids.add(pid)
+                    self.checked_order.append(pid)
+        self.list_widget.viewport().update()
+        self._sync_action_buttons()
+
+    def _checked_projects_ordered(self) -> list[dict]:
+        by_id = {str(p.get("id") or ""): p for p in self.projects if p.get("id")}
+        ordered: list[dict] = []
+        seen: set[str] = set()
+        for pid in self.checked_order:
+            if pid in self.checked_ids and pid in by_id and pid not in seen:
+                ordered.append(by_id[pid])
+                seen.add(pid)
+        for p in self.projects:
+            pid = str(p.get("id") or "")
+            if pid in self.checked_ids and pid not in seen:
+                ordered.append(p)
+                seen.add(pid)
+        return ordered
+
+    def _double_click_export_single(self):
+        proj = self._current_project()
+        if not proj:
+            return
+        self.app.select_project_id(proj["id"], proj["name"])
+        self.accept()
+        QTimer.singleShot(0, self.app.open_export_dialog)
+
     def _use_and_export(self):
+        checked_projects = self._checked_projects_ordered()
+        if len(checked_projects) >= 2:
+            self.accept()
+            QTimer.singleShot(0, lambda projs=checked_projects: self.app.open_batch_export_dialog(projs))
+            return
+        if len(checked_projects) == 1:
+            proj = checked_projects[0]
+            self.app.select_project_id(proj["id"], proj["name"])
+            self.accept()
+            QTimer.singleShot(0, self.app.open_export_dialog)
+            return
         proj = self._current_project()
         if not proj:
             return
@@ -7823,6 +8324,680 @@ class FileSplitDialog(BaseModalDialog):
         self.app.set_per_file_rules(self.script_id, self.files, rules)
         self.accept()
         self.app.start_export(mode=mode, ext_mode=ext_mode, use_cached=True)
+
+
+class BatchExportDialog(BaseModalDialog):
+    """Multi-project batch export configurator: pick Folder/ZIP, click each project to customize files, formats & splits."""
+    SPLIT_OPTIONS = ["Single", "2 parts", "3 parts", "5 parts", "10 parts", "Custom"]
+    FORMAT_OPTIONS = list(EXPORT_FORMAT_PRESETS)
+
+    def __init__(self, app: "ExporterWindow", loaded_projects: list[dict]):
+        super().__init__(
+            app,
+            f"Batch Export Projects  ({len(loaded_projects)} selected)",
+            980,
+            630,
+            allow_min_max=True,
+        )
+        self.t = self.app.theme
+        self.is_dark = self.app.theme_name == "dark"
+        t = self.t
+
+        self.projects_data: list[dict] = []
+        self.project_states: dict[str, dict] = {}
+        self.project_nav_ui: dict[str, dict] = {}
+        self.active_pid: str = ""
+        self.active_rows_ui: list[dict] = []
+        self._syncing_formats = False
+
+        self.fmt_icons = {
+            "Original (.js/.html/.json)": make_icon("file_code", "#38bdf8", 15),
+            "All as .txt": make_icon("file_txt", "#34d399", 15),
+            "JS -> .txt (keep HTML/JSON)": make_icon("file_mix", "#fbbf24", 15),
+            "HTML -> .txt (keep JS/JSON)": make_icon("file_mix", "#a78bfa", 15),
+            "JSON -> .txt (keep JS/HTML)": make_icon("file_mix", "#f472b6", 15),
+            "JS & HTML -> .txt (keep JSON)": make_icon("file_txt", "#22d3ee", 15),
+            "JS & JSON -> .txt (keep HTML)": make_icon("file_txt", "#fb923c", 15),
+            "Custom": make_icon("sparkle", "#60a5fa", 15),
+        }
+
+        default_preset = self.FORMAT_OPTIONS[0]
+        for proj in loaded_projects:
+            pid = str(proj.get("id") or "")
+            pname = str(proj.get("name") or f"Apps Script {pid[:8]}")
+            files = list(proj.get("files") or [])
+            err = str(proj.get("error") or "")
+            self.projects_data.append({"id": pid, "name": pname, "files": files, "error": err})
+
+            existing = self.app._per_file_rules.get(pid, {})
+            rules: dict[str, dict] = {}
+            for fname, _content in files:
+                orig_ext = Path(fname).suffix.lower() or ".js"
+                fmt_options = [".txt"] if orig_ext == ".txt" else [orig_ext, ".txt"]
+                prev = existing.get(fname, {})
+                saved_ext = str(prev.get("ext") or "").strip().lower()
+                init_ext = saved_ext if saved_ext in fmt_options else resolve_preset_ext(orig_ext, default_preset)
+                if init_ext not in fmt_options:
+                    init_ext = fmt_options[0]
+                rules[fname] = {
+                    "include": bool(prev.get("include", True)),
+                    "parts": max(1, int(prev.get("parts", 1))),
+                    "ext": init_ext,
+                }
+            pairs = [((Path(fn).suffix.lower() or ".js"), rules[fn]["ext"]) for fn, _ in files]
+            matched_preset = detect_matching_format_preset(pairs, preferred_preset=default_preset)
+            self.project_states[pid] = {
+                "include_project": bool(files) and not err,
+                "ext_mode": matched_preset,
+                "rules": rules,
+            }
+
+        # Top Bar: Global Output Mode (Folder per project / Single combined ZIP) + Quick Apply Format to All
+        opts_card = RoundedCardWidget(radius=11)
+        opts_card.apply_theme(t)
+        ol = QHBoxLayout(opts_card)
+        ol.setContentsMargins(14, 10, 14, 10)
+        ol.setSpacing(10)
+
+        out_ic = QLabel()
+        out_ic.setFixedSize(16, 16)
+        out_ic.setPixmap(make_icon("download", t["prog_fill"], 15).pixmap(15, 15))
+        ol.addWidget(out_ic)
+
+        lbl_out = QLabel("Output:")
+        lbl_out.setStyleSheet(f"color: {t['muted']}; font-size: 8.8pt; font-weight: 700;")
+        ol.addWidget(lbl_out)
+
+        self.mode_group = QButtonGroup(self)
+        self.radios = {}
+        saved_mode = self.app.cache.get("export_mode", "folder")
+        if saved_mode not in ("folder", "zip"):
+            saved_mode = "folder"
+        output_defs = [
+            ("Folder per project", "folder", "folder", t["warn"], "Creates a separate named folder for each project in Save Directory"),
+            ("Single combined ZIP", "zip", "zip", t["prog_fill"], "Creates one ZIP archive containing each project inside its own named folder"),
+        ]
+        for label, val, ic_name, ic_col, tip in output_defs:
+            rb = QRadioButton(label)
+            rb.setIcon(make_icon(ic_name, ic_col, 15))
+            rb.setIconSize(QSize(15, 15))
+            rb.setToolTip(tip)
+            rb.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.mode_group.addButton(rb)
+            self.radios[val] = rb
+            ol.addWidget(rb)
+        self.radios[saved_mode].setChecked(True)
+
+        ol.addStretch(1)
+
+        lbl_all_fmt = QLabel("All Projects Format:")
+        lbl_all_fmt.setStyleSheet(f"color: {t['muted']}; font-size: 8.5pt; font-weight: 700;")
+        ol.addWidget(lbl_all_fmt)
+
+        self.dd_global_fmt = ModernDropdown(
+            self.FORMAT_OPTIONS,
+            default_preset,
+            width=222,
+            height=32,
+            item_icons=self.fmt_icons,
+        )
+        self.dd_global_fmt.apply_theme(t)
+        ol.addWidget(self.dd_global_fmt)
+
+        b_apply_all = QPushButton("Apply to All")
+        b_apply_all.setObjectName("SmallSecBtn")
+        b_apply_all.setFixedHeight(32)
+        b_apply_all.setToolTip("Apply the selected format preset to every project in this batch")
+        b_apply_all.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_apply_all.clicked.connect(self._apply_format_to_all_projects)
+        ol.addWidget(b_apply_all)
+
+        self.body_layout.addWidget(opts_card)
+
+        # Two-Pane Master-Detail Area
+        split_row = QHBoxLayout()
+        split_row.setSpacing(12)
+
+        # LEFT PANE: Selected Projects Navigation List
+        left_card = RoundedCardWidget(radius=12)
+        left_card.apply_theme(t)
+        left_card.setFixedWidth(275)
+        ll = QVBoxLayout(left_card)
+        ll.setContentsMargins(10, 10, 10, 10)
+        ll.setSpacing(8)
+
+        lhdr = QLabel(f"Projects ({len(self.projects_data)})")
+        lhdr.setStyleSheet(f"color: {t['muted']}; font-size: 8.6pt; font-weight: 700;")
+        ll.addWidget(lhdr)
+
+        left_scroll = QScrollArea()
+        left_scroll.setWidgetResizable(True)
+        left_inner = QWidget()
+        left_inner_l = QVBoxLayout(left_inner)
+        left_inner_l.setContentsMargins(0, 0, 2, 0)
+        left_inner_l.setSpacing(6)
+
+        nav_name_fm = QFontMetrics(QFont("Segoe UI", 9, QFont.Weight.Bold))
+        for proj in self.projects_data:
+            pid = proj["id"]
+            pname = proj["name"]
+            err = proj["error"]
+            st = self.project_states[pid]
+
+            pbox = QFrame()
+            pbox.setObjectName("BatchProjNav")
+            pbox.setCursor(Qt.CursorShape.PointingHandCursor)
+            pbl = QHBoxLayout(pbox)
+            pbl.setContentsMargins(9, 8, 9, 8)
+            pbl.setSpacing(8)
+
+            cb = StatusCheckBox(checked=st["include_project"], size=20)
+            cb.apply_theme(t)
+            if err or not proj["files"]:
+                cb.setEnabled(False)
+            cb.toggled.connect(lambda val, p_id=pid: self._on_project_included_toggled(p_id, val))
+            pbl.addWidget(cb, 0, Qt.AlignmentFlag.AlignTop)
+
+            text_col = QVBoxLayout()
+            text_col.setContentsMargins(0, 0, 0, 0)
+            text_col.setSpacing(2)
+
+            elided_nm = nav_name_fm.elidedText(pname, Qt.TextElideMode.ElideRight, 198)
+            name_lbl = QLabel(elided_nm)
+            name_lbl.setToolTip(pname)
+            name_lbl.setStyleSheet(f"font-size: 9pt; font-weight: 700; color: {t['text']}; background: transparent;")
+            text_col.addWidget(name_lbl)
+
+            sub_lbl = QLabel()
+            sub_lbl.setStyleSheet(f"font-size: 7.9pt; color: {t['muted']}; background: transparent;")
+            text_col.addWidget(sub_lbl)
+            pbl.addLayout(text_col, 1)
+
+            pbox.mousePressEvent = lambda ev, p_id=pid: (
+                self._select_active_project(p_id) if ev.button() == Qt.MouseButton.LeftButton else None
+            )
+            left_inner_l.addWidget(pbox)
+            self.project_nav_ui[pid] = {
+                "frame": pbox,
+                "cb": cb,
+                "name_lbl": name_lbl,
+                "sub_lbl": sub_lbl,
+            }
+
+        left_inner_l.addStretch(1)
+        left_scroll.setWidget(left_inner)
+        ll.addWidget(left_scroll, 1)
+        split_row.addWidget(left_card)
+
+        # RIGHT PANE: Active Project Files, Format & Split Configuration
+        right_card = RoundedCardWidget(radius=12)
+        right_card.apply_theme(t)
+        rl_main = QVBoxLayout(right_card)
+        rl_main.setContentsMargins(12, 10, 12, 10)
+        rl_main.setSpacing(8)
+
+        rtop = QHBoxLayout()
+        rtop.setSpacing(8)
+        self.active_proj_title = QLabel("Project Files")
+        self.active_proj_title.setStyleSheet(f"font-size: 9.8pt; font-weight: 700; color: {t['text']};")
+        rtop.addWidget(self.active_proj_title, 1)
+
+        lbl_pfmt = QLabel("Project Format:")
+        lbl_pfmt.setStyleSheet(f"color: {t['muted']}; font-size: 8.4pt; font-weight: 700;")
+        rtop.addWidget(lbl_pfmt)
+
+        self.dd_proj_fmt = ModernDropdown(
+            self.FORMAT_OPTIONS,
+            default_preset,
+            width=218,
+            height=30,
+            item_icons=self.fmt_icons,
+        )
+        self.dd_proj_fmt.apply_theme(t)
+        self.dd_proj_fmt.changed.connect(self._on_active_proj_format_changed)
+        rtop.addWidget(self.dd_proj_fmt)
+
+        self.btn_reset_single = QPushButton("Reset Single")
+        self.btn_reset_single.setObjectName("SmallSecBtn")
+        self.btn_reset_single.setFixedHeight(30)
+        self.btn_reset_single.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_reset_single.clicked.connect(self._reset_active_project_single)
+        rtop.addWidget(self.btn_reset_single)
+        rl_main.addLayout(rtop)
+
+        hdr = QWidget()
+        hl = QHBoxLayout(hdr)
+        hl.setContentsMargins(8, 2, 12, 2)
+        hl.setSpacing(8)
+        for txt, w, al in [
+            ("Export", 44, Qt.AlignmentFlag.AlignCenter),
+            ("File Name", 220, Qt.AlignmentFlag.AlignLeft),
+            ("Lines", 60, Qt.AlignmentFlag.AlignRight),
+            ("Split Option", 150, Qt.AlignmentFlag.AlignLeft),
+            ("Format", 92, Qt.AlignmentFlag.AlignLeft),
+        ]:
+            lb = QLabel(txt)
+            lb.setFixedWidth(w)
+            lb.setAlignment(al | Qt.AlignmentFlag.AlignVCenter)
+            lb.setStyleSheet(f"color: {t['muted']}; font-size: 8.3pt; font-weight: 700;")
+            hl.addWidget(lb)
+        hl.addStretch(1)
+        rl_main.addWidget(hdr)
+
+        self.files_scroll = QScrollArea()
+        self.files_scroll.setWidgetResizable(True)
+        rl_main.addWidget(self.files_scroll, 1)
+
+        split_row.addWidget(right_card, 1)
+        self.body_layout.addLayout(split_row, 1)
+
+        # Footer Row
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        self.btn_export_all = QPushButton("Export All Projects")
+        self.btn_export_all.setObjectName("PrimaryBtn")
+        self.btn_export_all.setIcon(make_icon("download", "#ffffff", 15))
+        self.btn_export_all.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_export_all.clicked.connect(self._export_batch_now)
+        foot.addWidget(self.btn_export_all)
+
+        self.summary_lbl = QLabel()
+        self.summary_lbl.setStyleSheet(f"color: {t['muted']}; font-size: 8.6pt; font-weight: 600;")
+        foot.addWidget(self.summary_lbl, 1)
+
+        b_cancel = QPushButton("Cancel")
+        b_cancel.setObjectName("SecondaryBtn")
+        b_cancel.setCursor(Qt.CursorShape.PointingHandCursor)
+        b_cancel.clicked.connect(self.reject)
+        foot.addWidget(b_cancel)
+        self.body_layout.addLayout(foot)
+
+        for proj in self.projects_data:
+            self._update_nav_item_visual(proj["id"])
+        if self.projects_data:
+            first_valid = next((p["id"] for p in self.projects_data if p["files"]), self.projects_data[0]["id"])
+            self._select_active_project(first_valid)
+        self._update_footer_summary()
+
+    def _get_proj_meta(self, pid: str) -> dict | None:
+        return next((p for p in self.projects_data if p["id"] == pid), None)
+
+    def _save_active_project_ui_to_state(self):
+        if not self.active_pid or self.active_pid not in self.project_states:
+            return
+        st = self.project_states[self.active_pid]
+        if not self.active_rows_ui:
+            return
+        rules: dict[str, dict] = {}
+        pairs: list[tuple[str, str]] = []
+        for r in self.active_rows_ui:
+            parts = 1
+            if r["is_js"] and r["dd"] is not None:
+                ch = r["dd"].value()
+                if ch == "Single":
+                    parts = 1
+                elif ch == "Custom":
+                    try:
+                        parts = max(1, int(r["cust"].text().strip()))
+                    except ValueError:
+                        parts = 1
+                else:
+                    parts = int(ch.split()[0])
+            chosen_ext = r["fmt_dd"].value()
+            rules[r["filename"]] = {
+                "include": r["cb"].isChecked(),
+                "parts": parts,
+                "ext": chosen_ext,
+            }
+            pairs.append((r["orig_ext"], chosen_ext))
+        st["rules"] = rules
+        st["ext_mode"] = detect_matching_format_preset(pairs, preferred_preset=self.dd_proj_fmt.value())
+
+    def _select_active_project(self, pid: str):
+        if self.active_pid == pid:
+            return
+        self._save_active_project_ui_to_state()
+        prev_pid = self.active_pid
+        self.active_pid = pid
+        if prev_pid:
+            self._update_nav_item_visual(prev_pid)
+        self._render_active_project_files()
+        self._update_nav_item_visual(pid)
+        self._update_footer_summary()
+
+    def _render_active_project_files(self):
+        t = self.t
+        self.active_rows_ui = []
+        proj = self._get_proj_meta(self.active_pid)
+        if not proj:
+            return
+        st = self.project_states[self.active_pid]
+        files = proj["files"]
+        err = proj["error"]
+
+        short_nm = proj["name"]
+        if len(short_nm) > 34:
+            short_nm = short_nm[:33] + "…"
+        self.active_proj_title.setText(f"{short_nm}  ({len(files)} files)")
+
+        self._syncing_formats = True
+        try:
+            self.dd_proj_fmt.set_value(st["ext_mode"], emit=False, allow_unlisted=True)
+        finally:
+            self._syncing_formats = False
+
+        has_files = bool(files) and not err
+        self.dd_proj_fmt.setEnabled(has_files)
+        self.btn_reset_single.setEnabled(has_files)
+
+        inner = QWidget()
+        inner_l = QVBoxLayout(inner)
+        inner_l.setContentsMargins(2, 2, 4, 2)
+        inner_l.setSpacing(4)
+
+        if err or not files:
+            err_lbl = QLabel(f"Could not load files for this project:\n{err or 'No files found.'}")
+            err_lbl.setWordWrap(True)
+            err_lbl.setStyleSheet(f"color: {t['warn']}; font-size: 9pt; padding: 14px;")
+            inner_l.addWidget(err_lbl)
+            inner_l.addStretch(1)
+            self.files_scroll.setWidget(inner)
+            return
+
+        rules = st["rules"]
+        for idx, (fname, content) in enumerate(files):
+            row = QFrame()
+            row_bg = t["row_alt"] if idx % 2 == 1 else "transparent"
+            row.setStyleSheet(f"QFrame {{ background-color: {row_bg}; border-radius: 8px; }}")
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(8, 6, 8, 6)
+            rl.setSpacing(8)
+
+            orig_ext = Path(fname).suffix.lower() or ".js"
+            is_js = orig_ext in (".js", ".gs")
+            line_count = len(content.splitlines())
+            rule = rules.get(fname, {"include": True, "parts": 1, "ext": orig_ext})
+
+            cb_wrap = QWidget()
+            cb_wrap.setFixedWidth(44)
+            cb_wrap.setStyleSheet("background: transparent;")
+            cbl = QHBoxLayout(cb_wrap)
+            cbl.setContentsMargins(0, 0, 0, 0)
+            cbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            cb = StatusCheckBox(checked=bool(rule.get("include", True)), size=21)
+            cb.apply_theme(t)
+            cb.toggled.connect(lambda _v: self._on_active_row_edited())
+            cbl.addWidget(cb)
+            rl.addWidget(cb_wrap)
+
+            fn_lbl = QLabel(fname)
+            fn_lbl.setFixedWidth(220)
+            fn_lbl.setToolTip(fname)
+            fn_lbl.setStyleSheet(f"font-family: Consolas; font-size: 9pt; color: {t['text']}; background: transparent;")
+            rl.addWidget(fn_lbl)
+
+            ln_col = t["warn"] if line_count >= 1000 else t["muted"]
+            ln_wt = "700" if line_count >= 1000 else "400"
+            ln_lbl = QLabel(f"{line_count:,}")
+            ln_lbl.setFixedWidth(60)
+            ln_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            ln_lbl.setStyleSheet(f"font-family: Consolas; font-size: 8.8pt; color: {ln_col}; font-weight: {ln_wt}; background: transparent;")
+            rl.addWidget(ln_lbl)
+
+            split_slot = QWidget()
+            split_slot.setFixedWidth(150)
+            split_slot.setStyleSheet("background: transparent;")
+            sl = QHBoxLayout(split_slot)
+            sl.setContentsMargins(0, 0, 0, 0)
+            sl.setSpacing(5)
+
+            dd = None
+            cust_edit = None
+            if is_js:
+                parts_val = int(rule.get("parts", 1))
+                preset_map = {1: "Single", 2: "2 parts", 3: "3 parts", 5: "5 parts", 10: "10 parts"}
+                init_label = preset_map.get(parts_val, "Custom")
+                dd = ModernDropdown(self.SPLIT_OPTIONS, init_label, width=92, height=29)
+                dd.apply_theme(t)
+                sl.addWidget(dd)
+
+                cust_edit = QLineEdit(str(parts_val if init_label == "Custom" else 4))
+                cust_edit.setFixedSize(48, 29)
+                cust_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                cust_edit.setVisible(init_label == "Custom")
+                dd.changed.connect(lambda val, e=cust_edit: (e.setVisible(val == "Custom"), self._on_active_row_edited()))
+                cust_edit.textChanged.connect(lambda _t: self._on_active_row_edited())
+                sl.addWidget(cust_edit)
+                sl.addStretch(1)
+            else:
+                non_js = QLabel("No split (non-JS)")
+                non_js.setStyleSheet(f"color: {t['muted']}; font-size: 8.2pt; background: transparent;")
+                sl.addWidget(non_js)
+                sl.addStretch(1)
+            rl.addWidget(split_slot)
+
+            fmt_options = [".txt"] if orig_ext == ".txt" else [orig_ext, ".txt"]
+            init_ext = str(rule.get("ext") or orig_ext).strip().lower()
+            if init_ext not in fmt_options:
+                init_ext = fmt_options[0]
+
+            row_fmt_icons = {
+                ext_opt: make_icon(
+                    "file_txt" if ext_opt == ".txt" else "file_code",
+                    "#34d399" if ext_opt == ".txt" else "#38bdf8",
+                    14,
+                )
+                for ext_opt in fmt_options
+            }
+            fmt_dd = ModernDropdown(fmt_options, init_ext, width=92, height=29, item_icons=row_fmt_icons)
+            fmt_dd.apply_theme(t)
+            fmt_dd.changed.connect(self._on_active_row_format_changed)
+            rl.addWidget(fmt_dd)
+
+            self.active_rows_ui.append({
+                "filename": fname,
+                "orig_ext": orig_ext,
+                "is_js": is_js,
+                "cb": cb,
+                "dd": dd,
+                "cust": cust_edit,
+                "fmt_dd": fmt_dd,
+            })
+
+            rl.addStretch(1)
+            inner_l.addWidget(row)
+
+        inner_l.addStretch(1)
+        self.files_scroll.setWidget(inner)
+
+    def _on_active_row_edited(self):
+        self._save_active_project_ui_to_state()
+        self._update_nav_item_visual(self.active_pid)
+        self._update_footer_summary()
+
+    def _on_active_proj_format_changed(self, preset: str):
+        if self._syncing_formats:
+            return
+        self._syncing_formats = True
+        try:
+            for r in self.active_rows_ui:
+                target_ext = resolve_preset_ext(r["orig_ext"], preset)
+                if target_ext in r["fmt_dd"].values:
+                    r["fmt_dd"].set_value(target_ext, emit=False)
+        finally:
+            self._syncing_formats = False
+        self._save_active_project_ui_to_state()
+        self._update_nav_item_visual(self.active_pid)
+        self._update_footer_summary()
+
+    def _on_active_row_format_changed(self, _new_ext: str):
+        if self._syncing_formats:
+            return
+        pairs = [(r["orig_ext"], r["fmt_dd"].value()) for r in self.active_rows_ui]
+        matched = detect_matching_format_preset(pairs, preferred_preset=self.dd_proj_fmt.value())
+        self._syncing_formats = True
+        try:
+            self.dd_proj_fmt.set_value(matched, emit=False, allow_unlisted=True)
+        finally:
+            self._syncing_formats = False
+        self._save_active_project_ui_to_state()
+        self._update_nav_item_visual(self.active_pid)
+        self._update_footer_summary()
+
+    def _reset_active_project_single(self):
+        for r in self.active_rows_ui:
+            r["cb"].setChecked(True)
+            if r["is_js"] and r["dd"] is not None:
+                r["dd"].set_value("Single", emit=True)
+        self._save_active_project_ui_to_state()
+        self._update_nav_item_visual(self.active_pid)
+        self._update_footer_summary()
+
+    def _apply_format_to_all_projects(self):
+        preset = self.dd_global_fmt.value()
+        self._save_active_project_ui_to_state()
+        for proj in self.projects_data:
+            pid = proj["id"]
+            st = self.project_states[pid]
+            for fname, _content in proj["files"]:
+                orig_ext = Path(fname).suffix.lower() or ".js"
+                fmt_options = [".txt"] if orig_ext == ".txt" else [orig_ext, ".txt"]
+                target_ext = resolve_preset_ext(orig_ext, preset)
+                if target_ext not in fmt_options:
+                    target_ext = fmt_options[0]
+                if fname in st["rules"]:
+                    st["rules"][fname]["ext"] = target_ext
+            st["ext_mode"] = preset
+            self._update_nav_item_visual(pid)
+
+        self._syncing_formats = True
+        try:
+            self.dd_proj_fmt.set_value(preset, emit=False, allow_unlisted=True)
+            for r in self.active_rows_ui:
+                target_ext = resolve_preset_ext(r["orig_ext"], preset)
+                if target_ext in r["fmt_dd"].values:
+                    r["fmt_dd"].set_value(target_ext, emit=False)
+        finally:
+            self._syncing_formats = False
+        self._update_footer_summary()
+
+    def _on_project_included_toggled(self, pid: str, checked: bool):
+        if pid in self.project_states:
+            self.project_states[pid]["include_project"] = bool(checked)
+            self._update_nav_item_visual(pid)
+            self._update_footer_summary()
+
+    def _short_format_tag(self, ext_mode: str) -> str:
+        short_map = {
+            "Original (.js/.html/.json)": "Original",
+            "All as .txt": "All .txt",
+            "JS -> .txt (keep HTML/JSON)": "JS→.txt",
+            "HTML -> .txt (keep JS/JSON)": "HTML→.txt",
+            "JSON -> .txt (keep JS/HTML)": "JSON→.txt",
+            "JS & HTML -> .txt (keep JSON)": "JS+HTML→.txt",
+            "JS & JSON -> .txt (keep HTML)": "JS+JSON→.txt",
+        }
+        return short_map.get(ext_mode, ext_mode)
+
+    def _update_nav_item_visual(self, pid: str):
+        ui = self.project_nav_ui.get(pid)
+        proj = self._get_proj_meta(pid)
+        st = self.project_states.get(pid)
+        if not ui or not proj or not st:
+            return
+        t = self.t
+        is_active = pid == self.active_pid
+        is_inc = st["include_project"]
+
+        if is_active:
+            bg = "#1e3a6e" if self.is_dark else "#dbeafe"
+            bd = t["accent"]
+            bw = "1.5px"
+        elif not is_inc:
+            bg = "transparent"
+            bd = t["border"]
+            bw = "1px"
+        else:
+            bg = t["row_alt"]
+            bd = t["border"]
+            bw = "1px"
+
+        ui["frame"].setStyleSheet(
+            f"QFrame#BatchProjNav {{ background-color: {bg}; border: {bw} solid {bd}; border-radius: 9px; }}"
+        )
+
+        if proj["error"] or not proj["files"]:
+            ui["sub_lbl"].setText("Load failed (skipped)")
+            ui["sub_lbl"].setStyleSheet(f"font-size: 7.9pt; color: {t['warn']}; background: transparent;")
+        else:
+            tot = len(proj["files"])
+            inc_files = sum(1 for r in st["rules"].values() if r.get("include", True))
+            splits = sum(1 for r in st["rules"].values() if r.get("include", True) and int(r.get("parts", 1)) > 1)
+            fmt_tag = self._short_format_tag(st["ext_mode"])
+            sub = f"{inc_files}/{tot} files • {fmt_tag}"
+            if splits > 0:
+                sub += f" • {splits} split"
+            if not is_inc:
+                sub = "Excluded from batch"
+            ui["sub_lbl"].setText(sub)
+            ui["sub_lbl"].setStyleSheet(
+                f"font-size: 7.9pt; color: {t['prog_fill'] if is_active else t['muted']}; background: transparent;"
+            )
+
+    def _update_footer_summary(self):
+        inc_projects = 0
+        inc_files_total = 0
+        for proj in self.projects_data:
+            pid = proj["id"]
+            st = self.project_states[pid]
+            if st["include_project"] and proj["files"] and not proj["error"]:
+                cnt = sum(1 for r in st["rules"].values() if r.get("include", True))
+                if cnt > 0:
+                    inc_projects += 1
+                    inc_files_total += cnt
+
+        self.btn_export_all.setText(f"Export All ({inc_projects} Projects)" if inc_projects != 1 else "Export 1 Project")
+        self.btn_export_all.setEnabled(inc_projects > 0)
+        self.summary_lbl.setText(
+            f"Ready: {inc_projects} project{'s' if inc_projects != 1 else ''} • {inc_files_total} file{'s' if inc_files_total != 1 else ''} selected"
+        )
+
+    def _selected_mode(self) -> str:
+        return "zip" if self.radios["zip"].isChecked() else "folder"
+
+    def _export_batch_now(self):
+        self._save_active_project_ui_to_state()
+        jobs: list[dict] = []
+        for proj in self.projects_data:
+            pid = proj["id"]
+            st = self.project_states[pid]
+            if not st["include_project"] or proj["error"] or not proj["files"]:
+                continue
+            if not any(r.get("include", True) for r in st["rules"].values()):
+                continue
+            self.app._per_file_rules[pid] = dict(st["rules"])
+            jobs.append({
+                "id": pid,
+                "name": proj["name"],
+                "files": proj["files"],
+                "rules": dict(st["rules"]),
+                "ext_mode": st["ext_mode"],
+            })
+
+        if not jobs:
+            show_alert(
+                self.app,
+                "Nothing Selected",
+                "Please include at least one project with at least one selected file to export.",
+                kind="warn",
+            )
+            return
+
+        mode = self._selected_mode()
+        self.app.cache["export_mode"] = mode
+        save_cache(self.app.cache)
+        self.accept()
+        self.app.start_batch_export(mode=mode, project_jobs=jobs)
 
 
 # ---------------- Main Application Window ----------------
@@ -8971,6 +10146,77 @@ class ExporterWindow(QWidget):
                 self,
                 "Export Successful",
                 f"Export completed successfully!\n\n{msg}\nSaved to: {out_dir}",
+                kind="success",
+            )
+        else:
+            self.set_progress(0, msg)
+
+    # ---------------- Multi-Project Batch Export ----------------
+
+    def open_batch_export_dialog(self, projects: list[dict]):
+        if not projects:
+            return
+        if len(projects) == 1:
+            self.select_project_id(projects[0]["id"], projects[0].get("name", ""))
+            self.open_export_dialog()
+            return
+        self.btn_export.setEnabled(False)
+        w = BatchLoadFilesWorker(projects)
+        self.track_thread(w)
+        self._begin_operation(w, f"Loading {len(projects)} selected projects...", pct=10, busy=False)
+        w.log_msg.connect(self.append_log)
+        w.progress.connect(self.set_progress)
+        w.done.connect(lambda res, cancelled, worker=w: self._on_batch_files_loaded(res, cancelled, worker))
+        w.start()
+
+    def _on_batch_files_loaded(self, results: list, cancelled: bool, worker: QThread | None = None):
+        self.btn_export.setEnabled(True)
+        self._end_operation(worker)
+        if cancelled:
+            self.set_progress(0, "Multi-project loading stopped.")
+            return
+        if not results:
+            self.set_progress(0, "No projects loaded.")
+            return
+        ok_cnt = sum(1 for r in results if r.get("files") and not r.get("error"))
+        if ok_cnt == 0:
+            self.set_progress(0, "Failed to load selected projects.")
+            show_alert(
+                self,
+                "Could Not Load Projects",
+                "None of the selected projects could be loaded. Check the Live Console log for details.",
+                kind="warn",
+            )
+            return
+        self.set_progress(100, f"Loaded {ok_cnt}/{len(results)} projects — configure batch export")
+        BatchExportDialog(self, results).exec()
+
+    def start_batch_export(self, mode: str, project_jobs: list[dict]):
+        if not project_jobs:
+            return
+        out_dir = Path(self.dir_edit.text().strip() or DEFAULT_OUT_DIR)
+        self.cache["out_dir"] = str(out_dir)
+        save_cache(self.cache)
+
+        self.btn_export.setEnabled(False)
+        w = BatchExportWorker(out_dir, "zip" if mode == "zip" else "folder", project_jobs)
+        self.track_thread(w)
+        self._begin_operation(w, f"Starting batch export ({len(project_jobs)} projects)...", pct=10, busy=False)
+        w.log_msg.connect(self.append_log)
+        w.progress.connect(self.set_progress)
+        w.done.connect(lambda ok, msg, worker=w: self._on_batch_export_done(ok, msg, worker))
+        w.start()
+
+    def _on_batch_export_done(self, ok: bool, msg: str, worker: QThread | None = None):
+        self.btn_export.setEnabled(True)
+        self._end_operation(worker)
+        if ok:
+            self.set_progress(100, msg)
+            out_dir = Path(self.dir_edit.text().strip() or DEFAULT_OUT_DIR)
+            show_alert(
+                self,
+                "Batch Export Successful",
+                f"Batch export completed successfully!\n\n{msg}\nSaved to: {out_dir}",
                 kind="success",
             )
         else:
